@@ -1728,9 +1728,43 @@ body.in-home .auth-bg i:nth-child(3){bottom:auto;top:-140px}
       <div class="spacer"></div>
       <div class="actions">
         <button class="btn" type="submit" id="l-submit">Войти</button>
+        <button class="btn ghost" type="button" id="l-mail">Войти по почте</button>
         <button class="btn ghost" type="button" data-go="reg1">Создать аккаунт</button>
       </div>
     </form>
+  </section>
+
+  <!-- ВХОД ПО ПОЧТЕ -->
+  <section class="view" id="v-mlogin" hidden>
+    <div class="topbar"><button class="icon-btn" type="button" data-go="login" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button></div>
+    <h1 class="login-title">Вход по почте</h1>
+    <p class="sub">Пришлём код на почту аккаунта</p>
+    <form id="f-mlogin" novalidate>
+      <div class="fields"><div class="field">
+        <label for="ml-email">Почта</label>
+        <div class="input" id="ml-email-box"><input id="ml-email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="80" placeholder="Почта"></div>
+        <p class="hint" id="ml-hint"></p>
+      </div></div>
+      <div class="spacer"></div>
+      <div class="actions"><button class="btn" type="submit" id="ml-go">Получить код</button></div>
+    </form>
+  </section>
+
+  <!-- ВХОД ПО ПОЧТЕ: код -->
+  <section class="view" id="v-mcode" hidden>
+    <div class="topbar"><button class="icon-btn" type="button" data-go="mlogin" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button></div>
+    <div class="mc-ic" aria-hidden="true"><svg viewBox="0 0 24 24" id="mc-ico"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 6.5l8.5 6 8.5-6"/></svg></div>
+    <h1 class="login-title" id="mc-title">Код из письма</h1>
+    <p class="sub" id="mc-sub"></p>
+    <div class="otp" id="otp"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <p class="hint" id="mc-hint" aria-live="polite"></p>
+    <div class="kp">
+      <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+      <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+      <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+      <span></span><button type="button" data-k="0">0</button>
+      <button type="button" data-k="<" class="kp-del" aria-label="Стереть"><svg viewBox="0 0 24 24"><path d="M21 6H9l-6 6 6 6h12z"/><path d="M14 10l-4 4M10 10l4 4"/></svg></button>
+    </div>
   </section>
 
   <!-- РЕГИСТРАЦИЯ, шаг 1 -->
@@ -1926,13 +1960,13 @@ body.in-home .auth-bg i:nth-child(3){bottom:auto;top:-140px}
   });
 
   /* навигация между экранами */
-  var views = ['login', 'reg1', 'regmail', 'regcode', 'reg2', 'home', 'chat'];
+  var views = ['login', 'reg1', 'regmail', 'regcode', 'reg2', 'mlogin', 'mcode', 'home', 'chat'];
   function show(name) {
     var prev = views.filter(function (v) { return !$('#v-' + v).hidden; })[0];
     var dx = prev && prev !== 'home' && name !== 'home' ? (views.indexOf(name) > views.indexOf(prev) ? 28 : -28) : 0;
     views.forEach(function (v) { $('#v-' + v).hidden = v !== name; });
     document.body.classList.toggle('in-home', name === 'home');
-    document.body.classList.toggle('in-auth', ['login', 'reg1', 'regmail', 'regcode', 'reg2'].indexOf(name) > -1);
+    document.body.classList.toggle('in-auth', ['login', 'reg1', 'regmail', 'regcode', 'reg2', 'mlogin', 'mcode'].indexOf(name) > -1);
     if (name === 'home') { var nv = $('.nav'); nv.classList.remove('pop'); void nv.offsetWidth; nv.classList.add('pop'); }
     else stagger($('#v-' + name), '.topbar, .brand, h1, .sub, .steps, .field, .actions', dx);
     var first = { login: '#l-user', reg1: '#r-name', regmail: '#r-email', reg2: '#r-pass' }[name];
@@ -2097,6 +2131,52 @@ body.in-home .auth-bg i:nth-child(3){bottom:auto;top:-140px}
       reg.email = em; $('#code-sub').textContent = 'Шаг 3 из 4. Код отправлен на ' + em; $('#r-code').value = ''; show('regcode'); resendTick(); setTimeout(function () { $('#r-code').focus(); }, 300);
     }).catch(function (er) { setErr('r-email-box', 'r-email-hint', mailErr(er)); }).then(function () { b.disabled = false; b.classList.remove('loading'); });
   });
+  /* ===== ВХОД ПО ПОЧТЕ (код из письма) ===== */
+  /* Вход в Firebase без пароля требует серверную функцию: она проверяет код и отдаёт токен.
+     Укажите её адрес в LOGIN_API. Пока адрес пустой, приложение покажет, что вход не подключён. */
+  var LOGIN_API = '';
+  var ML = { email: '', code: '', exp: 0, tries: 0, typed: '' }, mlT = null;
+  function maskMail(em) { var p = em.split('@'); return p[0].slice(0, 2) + '*'.repeat(Math.max(3, p[0].length - 2)) + '@' + p[1]; }
+  function mlHint(t) { var h = $('#mc-hint'); h.textContent = t; h.classList.add('err'); }
+  function mcDraw() { document.querySelectorAll('#otp i').forEach(function (el, i) { el.textContent = ML.typed[i] ? '•' : ''; el.classList.toggle('on', i === ML.typed.length); }); }
+  function mcWait() {
+    clearTimeout(mlT);
+    mlT = setTimeout(function () { if ($('#v-mcode').hidden) return; $('#mc-title').textContent = 'Проверьте «Спам»'; $('#mc-sub').textContent = 'Письма с кодом иногда попадают туда'; }, 15000);
+  }
+  $('#l-mail').addEventListener('click', function () { $('#ml-email').value = ''; $('#ml-hint').textContent = ''; show('mlogin'); setTimeout(function () { $('#ml-email').focus(); }, 300); });
+  $('#f-mlogin').addEventListener('submit', function (e) {
+    e.preventDefault(); var em = $('#ml-email').value.trim().toLowerCase();
+    if (!EMAIL_RE.test(em)) { setErr('ml-email-box', 'ml-hint', 'Введите правильный адрес почты.'); return; }
+    if (offline()) { setErr('ml-email-box', 'ml-hint', NET_MSG); return; }
+    var b = $('#ml-go'); b.disabled = true; b.classList.add('loading');
+    sendCode(em).then(function () {
+      ML = { email: em, code: MC.code, exp: MC.exp, tries: 0, typed: '' };
+      $('#mc-title').textContent = 'Код из письма'; $('#mc-sub').textContent = 'Отправили на ' + maskMail(em);
+      $('#mc-hint').textContent = ''; $('#mc-hint').classList.remove('err'); mcDraw(); show('mcode'); mcWait();
+    }).catch(function (er) { setErr('ml-email-box', 'ml-hint', mailErr(er)); }).then(function () { b.disabled = false; b.classList.remove('loading'); });
+  });
+  document.querySelectorAll('#v-mcode .kp button[data-k]').forEach(function (k) {
+    k.addEventListener('click', function () {
+      var d = this.dataset.k;
+      if (d === '<') ML.typed = ML.typed.slice(0, -1); else if (ML.typed.length < 6) ML.typed += d;
+      $('#mc-hint').textContent = ''; $('#mc-hint').classList.remove('err'); mcDraw();
+      if (ML.typed.length === 6) mcCheck();
+    });
+  });
+  function mcCheck() {
+    if (Date.now() > ML.exp) { mlHint('Код устарел. Запросите новый.'); ML.typed = ''; mcDraw(); return; }
+    if (ML.tries >= 5) { mlHint('Слишком много попыток. Запросите новый код.'); ML.typed = ''; mcDraw(); return; }
+    if (!LOGIN_API && ML.typed !== ML.code) { ML.tries++; mlHint('Неверный код. Осталось попыток: ' + (5 - ML.tries)); shake($('#otp')); ML.typed = ''; mcDraw(); return; }
+    mcDone();
+  }
+  function mcDone() {
+    if (!LOGIN_API) { mlHint('Вход по почте ещё не подключён: нужна серверная функция (LOGIN_API).'); ML.typed = ''; mcDraw(); return; }
+    fetch(LOGIN_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ML.email, code: ML.typed }) })
+      .then(function (r) { if (!r.ok) throw { code: 'auth/invalid-credential' }; return r.json(); })
+      .then(function (j) { return auth.signInWithCustomToken(j.token); })
+      .then(loadMe).then(function (rec) { enterHome(rec.nick); })
+      .catch(function (err) { mlHint(errText(err)); ML.typed = ''; mcDraw(); });
+  }
   var codeBusy = false;
   function checkCode() {
     if (codeBusy) return; codeBusy = true; setTimeout(function () { codeBusy = false; }, 400);
@@ -7134,8 +7214,10 @@ var BADGES = [
   }
 
   /* --- создание --- */
+  document.addEventListener('click', function (e) { var b = e.target.closest('[data-wc="person"]'); if (!b) return; e.preventDefault(); closeSheet(); var sb = document.getElementById('search'); if (sb) sb.click(); });
   function gxPlus() {
-    openSheet('<div class="grab"></div><h2>Создать</h2><p class="sub">Общайтесь с друзьями в группе или ведите свой канал.</p>' +
+    openSheet('<div class="grab"></div><h2 class="wc-t">Что создаём?</h2><p class="sub wc-s">Личная переписка, общий чат или канал для подписчиков</p>' +
+      '<button class="gx-big wc-pm" type="button" data-wc="person"><span class="pic">👤</span><span><b>Написать человеку</b></span></button>' +
       '<button class="gx-big" type="button" data-gxa="new-group"><span class="pic" style="background:linear-gradient(135deg,#7c5cff,#ff7ab0)">👥</span><span><b>Новая группа</b><small>Общий чат: пишут все участники</small></span></button>' +
       '<button class="gx-big" type="button" data-gxa="new-channel"><span class="pic" style="background:linear-gradient(135deg,#ffb347,#f5731d)">📣</span><span><b>Новый канал</b><small>Записи публикуют админы, остальные читают</small></span></button>' +
       '<button class="gx-big" type="button" data-gxa="find"><span class="pic" style="background:linear-gradient(135deg,#3b9cff,#2bd4c0)">🔎</span><span><b>Найти группу или канал</b><small>По @ссылке или коду приглашения</small></span></button>');
@@ -7478,33 +7560,33 @@ body.in-auth .auth-bg::after{content:"";position:absolute;inset:-6%;pointer-even
 body.in-auth .auth-bg i{display:none}
 body.in-auth #fx{display:none!important}
 
-body #v-login , body #v-reg1 , body #v-regmail , body #v-regcode , body #v-reg2 {padding-top:0}
-body #v-login .topbar, body #v-reg1 .topbar, body #v-regmail .topbar, body #v-regcode .topbar, body #v-reg2 .topbar{padding-top:12px;gap:10px;height:auto}
-body #v-login .topbar .icon-btn, body #v-reg1 .topbar .icon-btn, body #v-regmail .topbar .icon-btn, body #v-regcode .topbar .icon-btn, body #v-reg2 .topbar .icon-btn{width:50px;height:50px;border-radius:18px}
-body #v-login h1, body #v-reg1 h1, body #v-regmail h1, body #v-regcode h1, body #v-reg2 h1{font:700 36px/1.1 var(--font-body);letter-spacing:-.01em;margin:22px 0 6px}
+body #v-login , body #v-reg1 , body #v-regmail , body #v-regcode , body #v-mlogin , body #v-mcode , body #v-reg2 {padding-top:0}
+body #v-login .topbar, body #v-reg1 .topbar, body #v-regmail .topbar, body #v-regcode .topbar, body #v-mlogin .topbar, body #v-mcode .topbar, body #v-reg2 .topbar{padding-top:12px;gap:10px;height:auto}
+body #v-login .topbar .icon-btn, body #v-reg1 .topbar .icon-btn, body #v-regmail .topbar .icon-btn, body #v-regcode .topbar .icon-btn, body #v-mlogin .topbar .icon-btn, body #v-mcode .topbar .icon-btn, body #v-reg2 .topbar .icon-btn{width:50px;height:50px;border-radius:18px}
+body #v-login h1, body #v-reg1 h1, body #v-regmail h1, body #v-regcode h1, body #v-mlogin h1, body #v-mcode h1, body #v-reg2 h1{font:700 36px/1.1 var(--font-body);letter-spacing:-.01em;margin:22px 0 6px}
 body #v-login h1,body #v-login .login-title{text-align:center;font-size:32px}
-body #v-login .sub, body #v-reg1 .sub, body #v-regmail .sub, body #v-regcode .sub, body #v-reg2 .sub{font-size:16px;color:var(--muted);margin-top:4px}
-body #v-login .steps, body #v-reg1 .steps, body #v-regmail .steps, body #v-regcode .steps, body #v-reg2 .steps{display:none}
+body #v-login .sub, body #v-reg1 .sub, body #v-regmail .sub, body #v-regcode .sub, body #v-mlogin .sub, body #v-mcode .sub, body #v-reg2 .sub{font-size:16px;color:var(--muted);margin-top:4px}
+body #v-login .steps, body #v-reg1 .steps, body #v-regmail .steps, body #v-regcode .steps, body #v-mlogin .steps, body #v-mcode .steps, body #v-reg2 .steps{display:none}
 
-body #v-login .fields, body #v-reg1 .fields, body #v-regmail .fields, body #v-regcode .fields, body #v-reg2 .fields{margin-top:26px;padding:0;background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;gap:14px}
-body #v-login .field > label[for], body #v-reg1 .field > label[for], body #v-regmail .field > label[for], body #v-regcode .field > label[for], body #v-reg2 .field > label[for]{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-body #v-login .field, body #v-reg1 .field, body #v-regmail .field, body #v-regcode .field, body #v-reg2 .field{position:relative}
-body #v-login .input, body #v-reg1 .input, body #v-regmail .input, body #v-regcode .input, body #v-reg2 .input{height:64px;border-radius:999px;border:0;background:rgba(255,255,255,.07);padding:0 24px;transition:background .2s,box-shadow .2s}
-body #v-login .input input, body #v-reg1 .input input, body #v-regmail .input input, body #v-regcode .input input, body #v-reg2 .input input{font-size:17px}
-body #v-login .input:focus-within, body #v-reg1 .input:focus-within, body #v-regmail .input:focus-within, body #v-regcode .input:focus-within, body #v-reg2 .input:focus-within{background:rgba(255,255,255,.1);border-color:transparent;box-shadow:0 0 0 2px rgba(var(--acc),.55)}
-body #v-login .input.invalid, body #v-reg1 .input.invalid, body #v-regmail .input.invalid, body #v-regcode .input.invalid, body #v-reg2 .input.invalid{box-shadow:0 0 0 2px rgba(238,106,126,.7)}
-body #v-login .hint, body #v-reg1 .hint, body #v-regmail .hint, body #v-regcode .hint, body #v-reg2 .hint{padding-left:24px;font-size:13px}
-body #v-login .hint.err, body #v-reg1 .hint.err, body #v-regmail .hint.err, body #v-regcode .hint.err, body #v-reg2 .hint.err{border-radius:999px;padding:8px 16px}
+body #v-login .fields, body #v-reg1 .fields, body #v-regmail .fields, body #v-regcode .fields, body #v-mlogin .fields, body #v-mcode .fields, body #v-reg2 .fields{margin-top:26px;padding:0;background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;gap:14px}
+body #v-login .field > label[for], body #v-reg1 .field > label[for], body #v-regmail .field > label[for], body #v-regcode .field > label[for], body #v-mlogin .field > label[for], body #v-mcode .field > label[for], body #v-reg2 .field > label[for]{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+body #v-login .field, body #v-reg1 .field, body #v-regmail .field, body #v-regcode .field, body #v-mlogin .field, body #v-mcode .field, body #v-reg2 .field{position:relative}
+body #v-login .input, body #v-reg1 .input, body #v-regmail .input, body #v-regcode .input, body #v-mlogin .input, body #v-mcode .input, body #v-reg2 .input{height:64px;border-radius:999px;border:0;background:rgba(255,255,255,.07);padding:0 24px;transition:background .2s,box-shadow .2s}
+body #v-login .input input, body #v-reg1 .input input, body #v-regmail .input input, body #v-regcode .input input, body #v-mlogin .input input, body #v-mcode .input input, body #v-reg2 .input input{font-size:17px}
+body #v-login .input:focus-within, body #v-reg1 .input:focus-within, body #v-regmail .input:focus-within, body #v-regcode .input:focus-within, body #v-mlogin .input:focus-within, body #v-mcode .input:focus-within, body #v-reg2 .input:focus-within{background:rgba(255,255,255,.1);border-color:transparent;box-shadow:0 0 0 2px rgba(var(--acc),.55)}
+body #v-login .input.invalid, body #v-reg1 .input.invalid, body #v-regmail .input.invalid, body #v-regcode .input.invalid, body #v-mlogin .input.invalid, body #v-mcode .input.invalid, body #v-reg2 .input.invalid{box-shadow:0 0 0 2px rgba(238,106,126,.7)}
+body #v-login .hint, body #v-reg1 .hint, body #v-regmail .hint, body #v-regcode .hint, body #v-mlogin .hint, body #v-mcode .hint, body #v-reg2 .hint{padding-left:24px;font-size:13px}
+body #v-login .hint.err, body #v-reg1 .hint.err, body #v-regmail .hint.err, body #v-regcode .hint.err, body #v-mlogin .hint.err, body #v-mcode .hint.err, body #v-reg2 .hint.err{border-radius:999px;padding:8px 16px}
 
-body #v-login .btn, body #v-reg1 .btn, body #v-regmail .btn, body #v-regcode .btn, body #v-reg2 .btn{height:62px;border-radius:999px;font-size:17px;font-weight:600;letter-spacing:0;text-shadow:none;box-shadow:none}
-body #v-login .btn:not(.ghost), body #v-reg1 .btn:not(.ghost), body #v-regmail .btn:not(.ghost), body #v-regcode .btn:not(.ghost), body #v-reg2 .btn:not(.ghost){background:rgb(var(--glow));color:#fff;border:0;transform:none;box-shadow:none}
-body #v-login .btn:not(.ghost):hover, body #v-reg1 .btn:not(.ghost):hover, body #v-regmail .btn:not(.ghost):hover, body #v-regcode .btn:not(.ghost):hover, body #v-reg2 .btn:not(.ghost):hover{background:rgb(var(--glow));transform:none}
-body #v-login .btn:not(.ghost):active, body #v-reg1 .btn:not(.ghost):active, body #v-regmail .btn:not(.ghost):active, body #v-regcode .btn:not(.ghost):active, body #v-reg2 .btn:not(.ghost):active{background:rgb(var(--glow));transform:scale(.985);box-shadow:none}
-body #v-login .btn.ghost, body #v-reg1 .btn.ghost, body #v-regmail .btn.ghost, body #v-regcode .btn.ghost, body #v-reg2 .btn.ghost{height:62px;border-radius:999px;background:rgba(255,255,255,.08);color:var(--fg);border:0;font-weight:600;font-size:17px}
-body #v-login .btn.ghost:active, body #v-reg1 .btn.ghost:active, body #v-regmail .btn.ghost:active, body #v-regcode .btn.ghost:active, body #v-reg2 .btn.ghost:active{background:rgba(255,255,255,.14)}
-body #v-login .actions, body #v-reg1 .actions, body #v-regmail .actions, body #v-regcode .actions, body #v-reg2 .actions{gap:12px;padding-bottom:max(18px,env(safe-area-inset-bottom,0px))}
-body #v-login .switch, body #v-reg1 .switch, body #v-regmail .switch, body #v-regcode .switch, body #v-reg2 .switch{margin:0;font-size:14px}
-body #v-login .link, body #v-reg1 .link, body #v-regmail .link, body #v-regcode .link, body #v-reg2 .link{font-size:14px}
+body #v-login .btn, body #v-reg1 .btn, body #v-regmail .btn, body #v-regcode .btn, body #v-mlogin .btn, body #v-mcode .btn, body #v-reg2 .btn{height:62px;border-radius:999px;font-size:17px;font-weight:600;letter-spacing:0;text-shadow:none;box-shadow:none}
+body #v-login .btn:not(.ghost), body #v-reg1 .btn:not(.ghost), body #v-regmail .btn:not(.ghost), body #v-regcode .btn:not(.ghost), body #v-mlogin .btn:not(.ghost), body #v-mcode .btn:not(.ghost), body #v-reg2 .btn:not(.ghost){background:rgb(var(--glow));color:#fff;border:0;transform:none;box-shadow:none}
+body #v-login .btn:not(.ghost):hover, body #v-reg1 .btn:not(.ghost):hover, body #v-regmail .btn:not(.ghost):hover, body #v-regcode .btn:not(.ghost):hover, body #v-mlogin .btn:not(.ghost):hover, body #v-mcode .btn:not(.ghost):hover, body #v-reg2 .btn:not(.ghost):hover{background:rgb(var(--glow));transform:none}
+body #v-login .btn:not(.ghost):active, body #v-reg1 .btn:not(.ghost):active, body #v-regmail .btn:not(.ghost):active, body #v-regcode .btn:not(.ghost):active, body #v-mlogin .btn:not(.ghost):active, body #v-mcode .btn:not(.ghost):active, body #v-reg2 .btn:not(.ghost):active{background:rgb(var(--glow));transform:scale(.985);box-shadow:none}
+body #v-login .btn.ghost, body #v-reg1 .btn.ghost, body #v-regmail .btn.ghost, body #v-regcode .btn.ghost, body #v-mlogin .btn.ghost, body #v-mcode .btn.ghost, body #v-reg2 .btn.ghost{height:62px;border-radius:999px;background:rgba(255,255,255,.08);color:var(--fg);border:0;font-weight:600;font-size:17px}
+body #v-login .btn.ghost:active, body #v-reg1 .btn.ghost:active, body #v-regmail .btn.ghost:active, body #v-regcode .btn.ghost:active, body #v-mlogin .btn.ghost:active, body #v-mcode .btn.ghost:active, body #v-reg2 .btn.ghost:active{background:rgba(255,255,255,.14)}
+body #v-login .actions, body #v-reg1 .actions, body #v-regmail .actions, body #v-regcode .actions, body #v-mlogin .actions, body #v-mcode .actions, body #v-reg2 .actions{gap:12px;padding-bottom:max(18px,env(safe-area-inset-bottom,0px))}
+body #v-login .switch, body #v-reg1 .switch, body #v-regmail .switch, body #v-regcode .switch, body #v-mlogin .switch, body #v-mcode .switch, body #v-reg2 .switch{margin:0;font-size:14px}
+body #v-login .link, body #v-reg1 .link, body #v-regmail .link, body #v-regcode .link, body #v-mlogin .link, body #v-mcode .link, body #v-reg2 .link{font-size:14px}
 
 body #v-login .brand{margin-top:48px}
 body #v-login .mark{width:104px;height:104px;border-radius:0;background:none;box-shadow:none;animation:none}
@@ -7513,5 +7595,55 @@ body #v-login .mark svg{width:104px;height:104px;fill:rgb(var(--glow));stroke:no
 body #v-login .login-title{margin-top:26px}
 body #v-login .fields{margin-top:34px}
 body #v-login .remember{padding-left:24px}
+</style>
+
+<style id="mail-login-ui">
+body #v-mcode .mc-ic{display:grid;place-items:center;width:84px;height:84px;margin:24px auto 0;border-radius:50%;background:rgba(var(--glow),.22)}
+body #v-mcode .mc-ic svg{width:40px;height:40px;stroke:rgb(var(--acc2));fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+body #v-mcode .otp{display:flex;justify-content:center;gap:10px;margin-top:30px}
+body #v-mcode .otp i{display:grid;place-items:center;width:46px;height:58px;border-radius:14px;border:2px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);font-style:normal;font-size:26px;font-weight:700;color:var(--fg);transition:border-color .2s}
+body #v-mcode .otp i.on{border-color:var(--accent);box-shadow:0 0 0 3px rgba(var(--acc),.18)}
+body #v-mcode .hint.err{text-align:center;margin-top:14px}
+body #v-mcode .kp{display:grid;grid-template-columns:repeat(3,76px);justify-content:center;gap:12px 16px;margin:auto auto 28px;padding-top:24px}
+body #v-mcode .kp button{height:76px;width:76px;border-radius:50%;border:0;background:rgba(255,255,255,.08);color:var(--fg);font-size:26px;font-weight:600;display:grid;place-items:center}
+body #v-mcode .kp button:active{background:rgba(255,255,255,.18)}
+body #v-mcode .kp .kp-del{background:none}
+body #v-mcode .kp .kp-del svg{width:28px;height:28px;stroke:var(--fg);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+body #v-mcode .kp span{width:76px}
+body #v-mcode h1,body #v-mcode .sub{text-align:center}
+</style>
+<style id="nav-ui">
+/* В нижней панели подпись видна только у выбранного раздела, как в видео */
+.tab span{display:none}
+.tab[aria-selected="true"] span{display:inline}
+</style>
+
+<style id="chat-ui">
+/* Окно «Что создаём?» — пилюли, как в видео */
+.wc-t{text-align:center;font-size:26px;margin:14px 0 4px}
+.wc-s{text-align:center;margin:0 0 18px}
+.sheet .gx-big{display:flex;align-items:center;gap:14px;width:100%;height:64px;padding:0 18px;border-radius:999px;border:0;background:rgba(255,255,255,.07);color:var(--fg);text-align:left;margin-top:10px}
+.sheet .gx-big .pic{width:38px;height:38px;border-radius:50%;flex:0 0 38px;display:grid;place-items:center;font-size:18px;background:rgba(var(--glow),.45)!important}
+.sheet .gx-big b{font-size:16px;font-weight:600}
+.sheet .gx-big small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.sheet .gx-big:active{background:rgba(255,255,255,.14)}
+
+/* Чат: плавающая шапка */
+#chat-top{margin:8px 10px 0;height:auto;padding:6px 8px;border-radius:30px;background:rgba(30,26,42,.92);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 8px 24px -10px rgba(0,0,0,.6)}
+#chat-top .icon-btn{width:38px;height:38px;background:none}
+#chat-top .ct b{font-size:16px;font-weight:700}
+#chat-top .ct span{font-size:12.5px;color:var(--muted)}
+
+/* Сообщения: мои — лиловые, чужие — тёмные */
+#msgs .b.me{background:#b8a3f4;color:#1b1233;border-radius:22px 22px 6px 22px;box-shadow:none}
+#msgs .b.them{background:#221e2c;color:var(--fg);border-radius:22px 22px 22px 6px;box-shadow:none}
+#msgs .b.me small, #msgs .b.me .tm{color:rgba(27,18,51,.7)}
+#msgs .b.them small, #msgs .b.them .tm{color:var(--muted)}
+
+/* Поле ввода: пилюля, круглая кнопка справа */
+#f-msg{background:none;padding:8px 10px 14px;gap:6px;align-items:center}
+#f-msg .tools .icon-btn{background:none;width:40px;height:40px}
+#f-msg .input{border-radius:999px;background:#1d1a27;height:52px;border:0;padding:0 16px}
+#f-msg .input input{font-size:16px}
 </style>
 </body></html>
